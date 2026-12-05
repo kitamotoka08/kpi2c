@@ -361,3 +361,97 @@ stop
 @enduml
 ```
 
+# Завдання 5: Компонентна модель архітектури
+
+## Модулі всередині системи та зовнішні інтеграції
+- Межа системи:
+  - UI: клієнтський інтерфейс перегляду каталогу, списків UserListEntry, оновлення progress та watch_status і відображення помилок/сповіщень.
+  - API / Backend (ListApiGateway): приймає HTTP-запити, перевіряє автентифікацію/токени, маршрутизує запити до сервісів та повертає відповіді.
+  - Сервіси (ListService, CatalogService, AuditLogService): бізнес-логіка UC-3 (перевірка меж 0 <= progress <= Title.episodes_or_chapters, автозміна UserListEntry.watch_status на "переглянуто" без зміни Title.status, робота з каталогом та фіксація подій в аудит-лог).
+  - Data Access (UserListEntryRepository, TitleRepository, AuditLogRepository): доступ до даних і транзакційне збереження стану сутностей ER-моделі.
+  - БД (RelationalDatabase): реляційне сховище даних (User, Title, Genre, Studio, Review, UserListEntry, журнал подій) із первинними та зовнішніми ключами (UUID).
+- Зовнішні інтеграції (поза межею системи):
+  - Identity / Auth Provider (OAuthIdentityService): зовнішній провайдер автентифікації та видачі/перевірки токенів доступу.
+  - External Metadata API (ExternalCatalogSync): зовнішній джерело довідкових даних/метаданих тайтлів та студій (опційна синхронізація поза основним потоком UC-3).
+
+## Provided / Required інтерфейси та залежності
+- WebClientUI вимагає IListApi та IAuthApi.
+- ListApiGateway надає IListApi та вимагає IListManagement, ICatalogQuery, ITokenVerifier.
+- ListService надає IListManagement та вимагає IListEntryStore, ITitleStore, IAuditWriter.
+- CatalogService надає ICatalogQuery та вимагає ITitleStore, IExternalMetadataClient.
+- UserListEntryRepository, TitleRepository, AuditLogRepository надають відповідно IListEntryStore, ITitleStore, IAuditWriter та вимагають IDbConnection від RelationalDatabase.
+- OAuthIdentityService надає ITokenVerifier (зовнішня система).
+- ExternalCatalogSync надає IExternalMetadataClient (зовнішня інтеграція).
+
+## Компонентна діаграма
+
+```
+@startuml
+left to right direction
+skinparam componentStyle rectangle
+
+actor "Користувач" as User
+
+package "Зовнішні інтеграції" {
+  [OAuthIdentityService] as AuthExt
+  [ExternalCatalogSync] as MetaExt
+}
+
+rectangle "Система: Трекер аніме та манґи" {
+  [WebClientUI] as UI
+  [ListApiGateway] as API
+  [ListService] as ListSvc
+  [CatalogService] as CatSvc
+  [AuditLogService] as AuditSvc
+  [UserListEntryRepository] as EntryRepo
+  [TitleRepository] as TitleRepo
+  [AuditLogRepository] as AuditRepo
+  database "RelationalDatabase" as DB
+}
+
+interface "IListApi" as IListApi
+interface "IListManagement" as IListMgmt
+interface "ICatalogQuery" as ICatQuery
+interface "IAuditWriter" as IAuditWriter
+interface "IListEntryStore" as IEntryStore
+interface "ITitleStore" as ITitleStore
+interface "ITokenVerifier" as ITokenVer
+interface "IExternalMetadataClient" as IMetaClient
+interface "IDbConnection" as IDbConn
+
+User --> UI : взаємодія в браузері
+
+API -up- IListApi
+UI ..> IListApi : required
+
+ListSvc -up- IListMgmt
+API ..> IListMgmt : required
+
+CatSvc -up- ICatQuery
+API ..> ICatQuery : required
+
+AuditSvc -up- IAuditWriter
+ListSvc ..> IAuditWriter : required
+
+AuthExt -down- ITokenVer
+API ..> ITokenVer : required
+
+MetaExt -down- IMetaClient
+CatSvc ..> IMetaClient : required
+
+EntryRepo -up- IEntryStore
+ListSvc ..> IEntryStore : required
+
+TitleRepo -up- ITitleStore
+ListSvc ..> ITitleStore : required
+CatSvc ..> ITitleStore : required
+
+AuditRepo -up- IAuditWriter
+AuditSvc ..> IAuditWriter : required
+
+DB -up- IDbConn
+EntryRepo ..> IDbConn : required
+TitleRepo ..> IDbConn : required
+AuditRepo ..> IDbConn : required
+@enduml
+```
